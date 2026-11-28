@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pasteurización Online — SCADA / HMI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    // Configuración de Tailwind con modo oscuro por clase y tipografías técnicas
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ["Inter", "system-ui", "sans-serif"],
+            mono: ["JetBrains Mono", "monospace"],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      font-family: "Inter", system-ui, sans-serif;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors">
+
+  <!-- Encabezado principal con estado general RUNNING / STOPPED y acciones esenciales -->
+  <header class="sticky top-0 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div class="flex flex-wrap items-center gap-3">
+        <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight">
+          Pasteurización <span class="text-cyan-600 dark:text-cyan-400">Online</span>
+        </h1>
+
+        <!-- Indicador principal de sistema CORRIENDO / DETENIDO -->
+        <div id="system-run-pill" class="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full text-sm font-extrabold font-mono tracking-wide bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40">
+          <span id="system-run-dot" class="w-3 h-3 rounded-full bg-emerald-500 dark:bg-emerald-400"></span>
+          <span id="system-run-text">RUNNING</span>
+        </div>
+
+        <span id="source-badge" class="text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+          Fuente: --
+        </span>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="last-update-time" class="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 mr-1">--:--:--</span>
+
+        <button id="btn-theme" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition cursor-pointer">
+          Tema
+        </button>
+
+        <button id="btn-export-csv" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white transition cursor-pointer">
+          Exportar CSV (<span id="history-count">0</span>)
+        </button>
+
+        <button id="btn-clear-history" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-200/80 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 transition cursor-pointer">
+          Limpiar historial
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-8">
+
+    <!-- 1. CUATRO VARIABLES ANALÓGICAS (TEMPERATURAS Y SENSOR DE NIVEL DE LLENADO) -->
+    <section aria-label="Variables analógicas de proceso" class="space-y-3">
+      <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        Variables analógicas
+      </h2>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <!-- Temperatura de leche cruda -->
+        <article class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
+          <p class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            Temp. Leche Cruda
+          </p>
+          <div class="mt-3 flex items-baseline gap-1.5">
+            <span id="val-temp-raw" class="text-4xl font-extrabold font-mono tabular-nums text-sky-600 dark:text-sky-400">--.-</span>
+            <span class="text-base font-bold text-slate-400">°C</span>
+          </div>
+        </article>
+
+        <!-- Temperatura de agua caliente -->
+        <article class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
+          <p class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            Temp. Agua Caliente
+          </p>
+          <div class="mt-3 flex items-baseline gap-1.5">
+            <span id="val-temp-hot-water" class="text-4xl font-extrabold font-mono tabular-nums text-amber-600 dark:text-amber-400">--.-</span>
+            <span class="text-base font-bold text-slate-400">°C</span>
+          </div>
+        </article>
+
+        <!-- Temperatura de la leche pasteurizada -->
+        <article class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
+          <p class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            Temp. Leche Pasteurizada
+          </p>
+          <div class="mt-3 flex items-baseline gap-1.5">
+            <span id="val-temp-pasteurized" class="text-4xl font-extrabold font-mono tabular-nums text-cyan-600 dark:text-cyan-400">--.-</span>
+            <span class="text-base font-bold text-slate-400">°C</span>
+          </div>
+        </article>
+
+        <!-- Nivel de llenado (sensor de nivel) -->
+        <article class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
+          <p class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            Nivel de Llenado (Sensor)
+          </p>
+          <div class="mt-3 flex items-baseline gap-1.5">
+            <span id="val-fill-level" class="text-4xl font-extrabold font-mono tabular-nums text-indigo-600 dark:text-indigo-400">--</span>
+            <span class="text-base font-bold text-slate-400">%</span>
+          </div>
+          <div class="mt-3 w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+            <div id="bar-fill-level" class="h-full bg-indigo-500 transition-all duration-300" style="width: 0%"></div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 2. CUATRO INDICADORES DE ESTADO ACTIVADO / DESACTIVADO -->
+    <section aria-label="Indicadores de actuadores y válvulas" class="space-y-3">
+      <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        Estado de válvulas y batidor
+      </h2>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <!-- Entrada de leche cruda -->
+        <article id="card-raw-in" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm flex items-center justify-between gap-3">
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              Entrada Leche Cruda
+            </p>
+            <p id="state-raw-in" class="mt-2 text-lg font-extrabold font-mono text-slate-500 dark:text-slate-400">
+              DESACTIVADO
+            </p>
+          </div>
+          <span id="dot-raw-in" class="w-4 h-4 rounded-full bg-slate-400 shrink-0"></span>
+        </article>
+
+        <!-- Entrada de agua caliente -->
+        <article id="card-hot-water-in" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm flex items-center justify-between gap-3">
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              Entrada Agua Caliente
+            </p>
+            <p id="state-hot-water-in" class="mt-2 text-lg font-extrabold font-mono text-slate-500 dark:text-slate-400">
+              DESACTIVADO
+            </p>
+          </div>
+          <span id="dot-hot-water-in" class="w-4 h-4 rounded-full bg-slate-400 shrink-0"></span>
+        </article>
+
+        <!-- Salida de leche pasteurizada -->
+        <article id="card-past-out" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm flex items-center justify-between gap-3">
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              Salida Leche Pasteurizada
+            </p>
+            <p id="state-past-out" class="mt-2 text-lg font-extrabold font-mono text-slate-500 dark:text-slate-400">
+              DESACTIVADO
+            </p>
+          </div>
+          <span id="dot-past-out" class="w-4 h-4 rounded-full bg-slate-400 shrink-0"></span>
+        </article>
+
+        <!-- Batidor -->
+        <article id="card-agitator" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm flex items-center justify-between gap-3">
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              Batidor
+            </p>
+            <p id="state-agitator" class="mt-2 text-lg font-extrabold font-mono text-slate-500 dark:text-slate-400">
+              DESACTIVADO
+            </p>
+          </div>
+          <span id="dot-agitator" class="w-4 h-4 rounded-full bg-slate-400 shrink-0"></span>
+        </article>
+      </div>
+    </section>
+
+    <!-- 3. CANAL DE RECEPCIÓN (WEBSOCKET, HTTP POLLING, API/POSTMESSAGE) + PROBADOR / SIMULADOR -->
+    <section aria-label="Recepción de datos desde TIA Portal e Infilink HMI" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+      <!-- Conexión en tiempo real (WebSocket / HTTP Polling) -->
+      <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
+            Enlace TIA Portal / Infilink
+          </h2>
+          <span id="link-status" class="text-xs font-mono px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+            Inactivo
+          </span>
+        </div>
+
+        <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+          También acepta envíos directos mediante <code class="font-mono text-cyan-600 dark:text-cyan-400">window.PasteurizacionAPI.ingestTelemetry(payload)</code> o <code class="font-mono text-cyan-600 dark:text-cyan-400">window.postMessage</code>.
+        </p>
+
+        <!-- WebSocket -->
+        <div class="space-y-1.5 pt-1">
+          <label for="ws-url" class="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+            WebSocket (wss:// o ws://)
+          </label>
+          <div class="flex gap-2">
+            <input id="ws-url" type="text" placeholder="wss://tu-puente.ejemplo.com/ws" class="flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono focus:outline-none focus:border-cyan-500" />
+            <button id="btn-ws-toggle" type="button" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-cyan-600 hover:bg-cyan-500 text-white transition cursor-pointer shrink-0">
+              Conectar WS
+            </button>
+          </div>
+        </div>
+
+        <!-- Consulta periódica HTTP (Polling) -->
+        <div class="space-y-1.5">
+          <label for="poll-url" class="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+            Consulta periódica HTTP Polling (URL JSON)
+          </label>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input id="poll-url" type="text" placeholder="https://tu-puente.ejemplo.com/api/estado.json" class="flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono focus:outline-none focus:border-cyan-500" />
+            <input id="poll-interval" type="number" min="500" step="250" value="2000" title="Intervalo en ms" class="w-full sm:w-24 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs font-mono focus:outline-none focus:border-cyan-500" />
+            <button id="btn-poll-toggle" type="button" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition cursor-pointer shrink-0">
+              Iniciar Polling
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Simulador rápido y probador JSON editable -->
+      <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
+            Simulador / Probador JSON
+          </h2>
+          <div class="flex items-center gap-2">
+            <button id="btn-sim-step" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer">
+              Simular dato TIA / Infilink
+            </button>
+            <button id="btn-send-json" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-cyan-600 hover:bg-cyan-500 text-white transition cursor-pointer">
+              Enviar JSON
+            </button>
+          </div>
+        </div>
+
+        <textarea id="json-tester" rows="7" class="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl p-3 text-xs font-mono text-slate-800 dark:text-cyan-200 focus:outline-none focus:border-cyan-500"></textarea>
+
+        <p id="tester-feedback" class="text-xs font-mono text-slate-500 dark:text-slate-400">
+          Listo para probar tramas.
+        </p>
+      </div>
+    </section>
+
+    <!-- 4. MAPEO DE ETIQUETAS (TAGS) DE TIA PORTAL / INFILINK HMI -->
+    <section aria-label="Mapeo de etiquetas de PLC o HMI" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">
+            Mapeo de Etiquetas (TIA Portal / Infilink HMI)
+          </h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400">
+            Asocia los nombres de variables de tu JSON a los 9 campos del panel. Se guarda en <code class="font-mono">localStorage</code>.
+          </p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-reset-tags" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 transition cursor-pointer">
+            Restaurar
+          </button>
+          <button id="btn-save-tags" type="button" class="px-4 py-1.5 rounded-xl text-xs font-bold bg-cyan-600 hover:bg-cyan-500 text-white transition cursor-pointer">
+            Guardar mapeo
+          </button>
+        </div>
+      </div>
+
+      <div id="tag-map-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+      <p id="tag-save-msg" class="text-xs font-mono text-emerald-600 dark:text-emerald-400 h-4"></p>
+    </section>
+
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      // Claves de almacenamiento local para configuración y bitácora ligera
+      const STORAGE_KEYS = {
+        theme: "past_min_theme_v1",
+        tagMap: "past_min_tagmap_v1",
+        history: "past_min_history_v1",
+        wsUrl: "past_min_ws_url_v1",
+        pollUrl: "past_min_poll_url_v1",
+        pollInterval: "past_min_poll_ms_v1",
+      };
+
+      const MAX_HISTORY_ROWS = 400;
+
+      // Mapeo por defecto compatible con nombres de etiquetas en TIA Portal / Infilink HMI
+      const DEFAULT_TAG_MAP = {
+        systemRunning: "Sistema_Corriendo",
+        rawMilkTemp: "DB1.Temp_Leche_Cruda",
+        hotWaterTemp: "DB1.Temp_Agua_Caliente",
+        pasteurizedMilkTemp: "DB1.Temp_Leche_Pasteurizada",
+        fillLevelPct: "DB1.Nivel_Llenado",
+        rawMilkInlet: "Entrada_Leche_Cruda",
+        hotWaterInlet: "Entrada_Agua_Caliente",
+        pasteurizedMilkOutlet: "Salida_Leche_Pasteurizada",
+        agitatorOn: "Batidor_On",
+      };
+
+      const FIELD_LABELS = {
+        systemRunning: "Estado sistema (RUNNING / STOPPED)",
+        rawMilkTemp: "Temp. leche cruda (°C)",
+        hotWaterTemp: "Temp. agua caliente (°C)",
+        pasteurizedMilkTemp: "Temp. leche pasteurizada (°C)",
+        fillLevelPct: "Nivel de llenado (%)",
+        rawMilkInlet: "Entrada de leche cruda",
+        hotWaterInlet: "Entrada de agua caliente",
+        pasteurizedMilkOutlet: "Salida de leche pasteurizada",
+        agitatorOn: "Batidor",
+      };
+
+      // Estado en memoria
+      const appState = {
+        tagMap: loadTagMap(),
+        history: loadHistory(),
+        lastSnapshot: null,
+        ws: null,
+        pollTimer: null,
+        simCounter: 0,
+      };
+
+      const els = {
+        systemRunPill: document.getElementById("system-run-pill"),
+        systemRunDot: document.getElementById("system-run-dot"),
+        systemRunText: document.getElementById("system-run-text"),
+        sourceBadge: document.getElementById("source-badge"),
+        lastUpdateTime: document.getElementById("last-update-time"),
+        btnTheme: document.getElementById("btn-theme"),
+        btnExportCsv: document.getElementById("btn-export-csv"),
+        historyCount: document.getElementById("history-count"),
+        btnClearHistory: document.getElementById("btn-clear-history"),
+
+        valTempRaw: document.getElementById("val-temp-raw"),
+        valTempHotWater: document.getElementById("val-temp-hot-water"),
+        valTempPasteurized: document.getElementById("val-temp-pasteurized"),
+        valFillLevel: document.getElementById("val-fill-level"),
+        barFillLevel: document.getElementById("bar-fill-level"),
+
+        cardRawIn: document.getElementById("card-raw-in"),
+        stateRawIn: document.getElementById("state-raw-in"),
+        dotRawIn: document.getElementById("dot-raw-in"),
+
+        cardHotWaterIn: document.getElementById("card-hot-water-in"),
+        stateHotWaterIn: document.getElementById("state-hot-water-in"),
+        dotHotWaterIn: document.getElementById("dot-hot-water-in"),
+
+        cardPastOut: document.getElementById("card-past-out"),
+        statePastOut: document.getElementById("state-past-out"),
+        dotPastOut: document.getElementById("dot-past-out"),
+
+        cardAgitator: document.getElementById("card-agitator"),
+        stateAgitator: document.getElementById("state-agitator"),
+        dotAgitator: document.getElementById("dot-agitator"),
+
+        linkStatus: document.getElementById("link-status"),
+        wsUrl: document.getElementById("ws-url"),
+        btnWsToggle: document.getElementById("btn-ws-toggle"),
+        pollUrl: document.getElementById("poll-url"),
+        pollInterval: document.getElementById("poll-interval"),
+        btnPollToggle: document.getElementById("btn-poll-toggle"),
+
+        btnSimStep: document.getElementById("btn-sim-step"),
+        btnSendJson: document.getElementById("btn-send-json"),
+        jsonTester: document.getElementById("json-tester"),
+        testerFeedback: document.getElementById("tester-feedback"),
+
+        tagMapGrid: document.getElementById("tag-map-grid"),
+        btnSaveTags: document.getElementById("btn-save-tags"),
+        btnResetTags: document.getElementById("btn-reset-tags"),
+        tagSaveMsg: document.getElementById("tag-save-msg"),
+      };
+
+      // Carga segura del mapeo de etiquetas desde localStorage
+      function loadTagMap() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEYS.tagMap);
+          if (!raw) return { ...DEFAULT_TAG_MAP };
+          return { ...DEFAULT_TAG_MAP, ...JSON.parse(raw) };
+        } catch (_) {
+          return { ...DEFAULT_TAG_MAP };
+        }
+      }
+
+      // Carga segura del historial ligero desde localStorage
+      function loadHistory() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEYS.history);
+          const parsed = raw ? JSON.parse(raw) : [];
+          return Array.isArray(parsed) ? parsed : [];
+        } catch (_) {
+          return [];
+        }
+      }
+
+      function saveHistory() {
+        try {
+          localStorage.setItem(STORAGE_KEYS.history, JSON.stringify(appState.history));
+        } catch (_) {}
+        els.historyCount.textContent = String(appState.history.length);
+      }
+
+      // Busca un valor en un objeto JSON usando el tag configurado, su clave directa o rutas anidadas / con punto
+      function resolveTagValue(obj, fieldKey, aliases = []) {
+        if (!obj || typeof obj !== "object") return undefined;
+        const mapped = appState.tagMap[fieldKey];
+        const candidates = [mapped, fieldKey, ...aliases].filter(Boolean);
+
+        for (const key of candidates) {
+          // Coincidencia directa como propiedad literal (ej. "DB1.Temp_Leche_Cruda")
+          if (Object.prototype.hasOwnProperty.call(obj, key) && obj[key] !== undefined && obj[key] !== null) {
+            return obj[key];
+          }
+          // Coincidencia por ruta separada por puntos (ej. { DB1: { Temp_Leche_Cruda: 4.5 } })
+          if (key.includes(".")) {
+            const parts = key.split(".");
+            let current = obj;
+            for (const part of parts) {
+              if (current && typeof current === "object" && Object.prototype.hasOwnProperty.call(current, part)) {
+                current = current[part];
+              } else {
+                current = undefined;
+                break;
+              }
+            }
+            if (current !== undefined && current !== null) return current;
+          }
+        }
+        return undefined;
+      }
+
+      // Interpreta estados booleanos / numéricos / texto en español e inglés
+      function parseStateFlag(val, fallback = false) {
+        if (val === undefined || val === null) return fallback;
+        if (typeof val === "boolean") return val;
+        if (typeof val === "number") return val !== 0;
+        if (typeof val === "string") {
+          const normalized = val.trim().toLowerCase();
+          if (["true", "1", "on", "activo", "activado", "running", "run", "corriendo", "marcha", "open", "abierto"].includes(normalized)) {
+            return true;
+          }
+          if (["false", "0", "off", "inactivo", "desactivado", "stopped", "stop", "detenido", "paro", "closed", "cerrado"].includes(normalized)) {
+            return false;
+          }
+        }
+        return fallback;
+      }
+
+      function parseNumberOrDefault(val, fallback) {
+        if (val === undefined || val === null || val === "") return fallback;
+        const num = Number(val);
+        return Number.isFinite(num) ? num : fallback;
+      }
+
+      // Normaliza cualquier trama entrante a los 9 campos estrictos solicitados
+      function normalizeTelemetry(input, sourceLabel = "TIA/Infilink") {
+        const payload = input && typeof input === "object" && input.payload && typeof input.payload === "object"
+          ? input.payload
+          : input;
+
+        const now = new Date();
+        const prev = appState.lastSnapshot || {
+          systemRunning: true,
+          rawMilkTemp: 4.2,
+          hotWaterTemp: 78.5,
+          pasteurizedMilkTemp: 72.6,
+          fillLevelPct: 65,
+          rawMilkInlet: true,
+          hotWaterInlet: true,
+          pasteurizedMilkOutlet: false,
+          agitatorOn: true,
+        };
+
+        const systemRunning = parseStateFlag(
+          resolveTagValue(payload, "systemRunning", ["system_running", "sistema_corriendo", "run", "running", "estado_sistema"]),
+          prev.systemRunning
+        );
+
+        const rawMilkTemp = Number(
+          parseNumberOrDefault(
+            resolveTagValue(payload, "rawMilkTemp", ["raw_milk_temp", "temp_leche_cruda", "leche_cruda_temp"]),
+            prev.rawMilkTemp
+          ).toFixed(1)
+        );
+
+        const hotWaterTemp = Number(
+          parseNumberOrDefault(
+            resolveTagValue(payload, "hotWaterTemp", ["hot_water_temp", "temp_agua_caliente", "agua_caliente_temp"]),
+            prev.hotWaterTemp
+          ).toFixed(1)
+        );
+
+        const pasteurizedMilkTemp = Number(
+          parseNumberOrDefault(
+            resolveTagValue(payload, "pasteurizedMilkTemp", ["pasteurized_milk_temp", "temp_leche_pasteurizada", "leche_pasteurizada_temp"]),
+            prev.pasteurizedMilkTemp
+          ).toFixed(1)
+        );
+
+        const rawFill = parseNumberOrDefault(
+          resolveTagValue(payload, "fillLevelPct", ["fill_level_pct", "nivel_llenado", "nivel_sensor", "sensor_nivel", "nivel"]),
+          prev.fillLevelPct
+        );
+        const fillLevelPct = Math.max(0, Math.min(100, Math.round(rawFill)));
+
+        const rawMilkInlet = parseStateFlag(
+          resolveTagValue(payload, "rawMilkInlet", ["raw_milk_inlet", "entrada_leche_cruda", "valvula_entrada_leche"]),
+          prev.rawMilkInlet
+        );
+
+        const hotWaterInlet = parseStateFlag(
+          resolveTagValue(payload, "hotWaterInlet", ["hot_water_inlet", "entrada_agua_caliente", "valvula_agua_caliente"]),
+          prev.hotWaterInlet
+        );
+
+        const pasteurizedMilkOutlet = parseStateFlag(
+          resolveTagValue(payload, "pasteurizedMilkOutlet", ["pasteurized_milk_outlet", "salida_leche_pasteurizada", "valvula_salida_pasteurizada"]),
+          prev.pasteurizedMilkOutlet
+        );
+
+        const agitatorOn = parseStateFlag(
+          resolveTagValue(payload, "agitatorOn", ["agitator_on", "batidor", "agitador"]),
+          prev.agitatorOn
+        );
+
+        return {
+          timestamp: now.toISOString(),
+          timeStr: now.toLocaleTimeString("es-CL", { hour12: false }),
+          source: String(payload && payload.source ? payload.source : sourceLabel),
+          systemRunning,
+          rawMilkTemp,
+          hotWaterTemp,
+          pasteurizedMilkTemp,
+          fillLevelPct,
+          rawMilkInlet,
+          hotWaterInlet,
+          pasteurizedMilkOutlet,
+          agitatorOn,
+        };
+      }
+
+      // Actualiza la interfaz con un snapshot normalizado y lo guarda en el historial ligero
+      function applySnapshot(snapshot, recordHistory = true) {
+        appState.lastSnapshot = snapshot;
+
+        // Estado general del sistema (RUNNING / STOPPED)
+        if (snapshot.systemRunning) {
+          els.systemRunPill.className = "inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full text-sm font-extrabold font-mono tracking-wide bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40";
+          els.systemRunDot.className = "w-3 h-3 rounded-full bg-emerald-500 dark:bg-emerald-400";
+          els.systemRunText.textContent = "RUNNING";
+        } else {
+          els.systemRunPill.className = "inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full text-sm font-extrabold font-mono tracking-wide bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/40";
+          els.systemRunDot.className = "w-3 h-3 rounded-full bg-rose-500 dark:bg-rose-400";
+          els.systemRunText.textContent = "STOPPED";
+        }
+
+        els.sourceBadge.textContent = `Fuente: ${snapshot.source}`;
+        els.lastUpdateTime.textContent = snapshot.timeStr;
+
+        // 4 Variables analógicas
+        els.valTempRaw.textContent = snapshot.rawMilkTemp.toFixed(1);
+        els.valTempHotWater.textContent = snapshot.hotWaterTemp.toFixed(1);
+        els.valTempPasteurized.textContent = snapshot.pasteurizedMilkTemp.toFixed(1);
+        els.valFillLevel.textContent = String(snapshot.fillLevelPct);
+        els.barFillLevel.style.width = `${snapshot.fillLevelPct}%`;
+
+        // 4 Indicadores ACTIVADO / DESACTIVADO
+        renderBinaryCard(els.cardRawIn, els.stateRawIn, els.dotRawIn, snapshot.rawMilkInlet);
+        renderBinaryCard(els.cardHotWaterIn, els.stateHotWaterIn, els.dotHotWaterIn, snapshot.hotWaterInlet);
+        renderBinaryCard(els.cardPastOut, els.statePastOut, els.dotPastOut, snapshot.pasteurizedMilkOutlet);
+        renderBinaryCard(els.cardAgitator, els.stateAgitator, els.dotAgitator, snapshot.agitatorOn);
+
+        if (recordHistory) {
+          appState.history.unshift(snapshot);
+          if (appState.history.length > MAX_HISTORY_ROWS) {
+            appState.history.length = MAX_HISTORY_ROWS;
+          }
+          saveHistory();
+        }
+      }
+
+      function renderBinaryCard(cardEl, textEl, dotEl, isActive) {
+        if (isActive) {
+          textEl.textContent = "ACTIVADO";
+          textEl.className = "mt-2 text-lg font-extrabold font-mono text-emerald-600 dark:text-emerald-400";
+          dotEl.className = "w-4 h-4 rounded-full bg-emerald-500 dark:bg-emerald-400 shrink-0";
+          cardEl.className = "bg-white dark:bg-slate-900 border border-emerald-500/40 rounded-2xl p-5 shadow-sm flex items-center justify-between gap-3";
+        } else {
+          textEl.textContent = "DESACTIVADO";
+          textEl.className = "mt-2 text-lg font-extrabold font-mono text-slate-500 dark:text-slate-400";
+          dotEl.className = "w-4 h-4 rounded-full bg-slate-400 dark:bg-slate-600 shrink-0";
+          cardEl.className = "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm flex items-center justify-between gap-3";
+        }
+      }
+
+      function ingestTelemetry(rawPayload, sourceName = "API") {
+        const snap = normalizeTelemetry(rawPayload, sourceName);
+        applySnapshot(snap, true);
+        return snap;
+      }
+
+      // Expone API pública en ventana para integración externa o scripts
+      window.PasteurizacionAPI = {
+        ingestTelemetry(payload, source = "API") {
+          if (!payload || typeof payload !== "object") {
+            throw new Error("Se esperaba un objeto JSON de telemetría.");
+          }
+          return ingestTelemetry(payload, source);
+        },
+        getLatest() {
+          return appState.lastSnapshot;
+        },
+        getHistory() {
+          return [...appState.history];
+        },
+      };
+
+      // Receptor window.postMessage
+      window.addEventListener("message", (event) => {
+        const data = event.data;
+        if (!data || typeof data !== "object") return;
+        if (data.type === "PASTEURIZACION_TELEMETRY" && data.payload && typeof data.payload === "object") {
+          ingestTelemetry(data.payload, "postMessage");
+        } else if (data.payload && typeof data.payload === "object") {
+          ingestTelemetry(data.payload, "postMessage");
+        } else {
+          ingestTelemetry(data, "postMessage");
+        }
+      });
+
+      // Genera un payload de ejemplo usando las etiquetas actualmente mapeadas
+      function buildSamplePayload(stepIndex = 0) {
+        const running = stepIndex % 6 !== 5;
+        const fill = Math.min(95, Math.max(15, 45 + ((stepIndex * 9) % 50)));
+        return {
+          [appState.tagMap.systemRunning]: running,
+          [appState.tagMap.rawMilkTemp]: Number((4.0 + Math.sin(stepIndex * 0.6) * 0.5).toFixed(1)),
+          [appState.tagMap.hotWaterTemp]: Number((78.5 + Math.cos(stepIndex * 0.5) * 1.2).toFixed(1)),
+          [appState.tagMap.pasteurizedMilkTemp]: Number((72.6 + Math.sin(stepIndex * 0.4) * 0.4).toFixed(1)),
+          [appState.tagMap.fillLevelPct]: fill,
+          [appState.tagMap.rawMilkInlet]: running && fill < 88,
+          [appState.tagMap.hotWaterInlet]: running,
+          [appState.tagMap.pasteurizedMilkOutlet]: running && fill > 55,
+          [appState.tagMap.agitatorOn]: running && fill > 15,
+        };
+      }
+
+      // Renderiza los inputs del mapeo de etiquetas
+      function renderTagMapInputs() {
+        els.tagMapGrid.innerHTML = Object.keys(DEFAULT_TAG_MAP).map((key) => {
+          const safeVal = String(appState.tagMap[key] || "").replace(/"/g, "&quot;");
+          return `
+            <div class="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl p-3">
+              <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                ${FIELD_LABELS[key]}
+              </label>
+              <input data-field="${key}" type="text" value="${safeVal}" class="tag-input w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono focus:outline-none focus:border-cyan-500" />
+            </div>
+          `;
+        }).join("");
+      }
+
+      // Control WebSocket
+      function closeWebSocket() {
+        if (appState.ws) {
+          try { appState.ws.close(); } catch (_) {}
+          appState.ws = null;
+        }
+        els.btnWsToggle.textContent = "Conectar WS";
+        els.linkStatus.textContent = "Inactivo";
+      }
+
+      function toggleWebSocket() {
+        if (appState.ws) {
+          closeWebSocket();
+          return;
+        }
+        const url = els.wsUrl.value.trim();
+        if (!url) {
+          els.linkStatus.textContent = "Indica una URL ws:// o wss://";
+          return;
+        }
+        localStorage.setItem(STORAGE_KEYS.wsUrl, url);
+        try {
+          const socket = new WebSocket(url);
+          appState.ws = socket;
+          els.btnWsToggle.textContent = "Desconectar";
+          els.linkStatus.textContent = "Conectando WS...";
+
+          socket.onopen = () => {
+            els.linkStatus.textContent = "WS Conectado";
+          };
+          socket.onmessage = (evt) => {
+            try {
+              const parsed = JSON.parse(evt.data);
+              ingestTelemetry(parsed, "WebSocket");
+            } catch (err) {
+              els.linkStatus.textContent = `JSON WS inválido: ${err.message}`;
+            }
+          };
+          socket.onerror = () => {
+            els.linkStatus.textContent = "Error WebSocket";
+          };
+          socket.onclose = () => {
+            if (appState.ws === socket) {
+              appState.ws = null;
+              els.btnWsToggle.textContent = "Conectar WS";
+              els.linkStatus.textContent = "WS Cerrado";
+            }
+          };
+        } catch (err) {
+          els.linkStatus.textContent = `Error: ${err.message}`;
+        }
+      }
+
+      // Control HTTP Polling
+      function stopPolling() {
+        if (appState.pollTimer) {
+          clearInterval(appState.pollTimer);
+          appState.pollTimer = null;
+        }
+        els.btnPollToggle.textContent = "Iniciar Polling";
+        if (!appState.ws) els.linkStatus.textContent = "Inactivo";
+      }
+
+      function togglePolling() {
+        if (appState.pollTimer) {
+          stopPolling();
+          return;
+        }
+        const url = els.pollUrl.value.trim();
+        const intervalMs = Math.max(500, Number(els.pollInterval.value) || 2000);
+        if (!url) {
+          els.linkStatus.textContent = "Indica una URL HTTP/HTTPS";
+          return;
+        }
+        localStorage.setItem(STORAGE_KEYS.pollUrl, url);
+        localStorage.setItem(STORAGE_KEYS.pollInterval, String(intervalMs));
+
+        const fetchOnce = async () => {
+          try {
+            const resp = await fetch(url, { cache: "no-store" });
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            const jsonData = await resp.json();
+            ingestTelemetry(jsonData, "HTTP Polling");
+            els.linkStatus.textContent = `Polling OK (${intervalMs} ms)`;
+          } catch (err) {
+            els.linkStatus.textContent = `Polling error: ${err.message}`;
+          }
+        };
+
+        els.btnPollToggle.textContent = "Detener Polling";
+        fetchOnce();
+        appState.pollTimer = setInterval(fetchOnce, intervalMs);
+      }
+
+      // Exportación CSV estricta de las variables solicitadas
+      function exportHistoryCSV() {
+        if (!appState.history.length) return;
+        const headers = [
+          "Timestamp",
+          "Hora",
+          "Origen",
+          "Sistema",
+          "Temp_Leche_Cruda_C",
+          "Temp_Agua_Caliente_C",
+          "Temp_Leche_Pasteurizada_C",
+          "Nivel_Llenado_Pct",
+          "Entrada_Leche_Cruda",
+          "Entrada_Agua_Caliente",
+          "Salida_Leche_Pasteurizada",
+          "Batidor",
+        ];
+
+        const rows = [...appState.history].reverse().map((r) => [
+          r.timestamp,
+          r.timeStr,
+          r.source,
+          r.systemRunning ? "RUNNING" : "STOPPED",
+          r.rawMilkTemp.toFixed(1),
+          r.hotWaterTemp.toFixed(1),
+          r.pasteurizedMilkTemp.toFixed(1),
+          r.fillLevelPct,
+          r.rawMilkInlet ? "ACTIVADO" : "DESACTIVADO",
+          r.hotWaterInlet ? "ACTIVADO" : "DESACTIVADO",
+          r.pasteurizedMilkOutlet ? "ACTIVADO" : "DESACTIVADO",
+          r.agitatorOn ? "ACTIVADO" : "DESACTIVADO",
+        ]);
+
+        const csvContent = [headers, ...rows]
+          .map((line) => line.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
+          .join("\n");
+
+        const blob = new Blob(["\uFEFF" + csvContent], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `pasteurizacion-${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      }
+
+      // Inicialización de eventos y estado
+      function init() {
+        const savedTheme = localStorage.getItem(STORAGE_KEYS.theme) || "dark";
+        document.documentElement.classList.toggle("dark", savedTheme === "dark");
+
+        els.wsUrl.value = localStorage.getItem(STORAGE_KEYS.wsUrl) || "";
+        els.pollUrl.value = localStorage.getItem(STORAGE_KEYS.pollUrl) || "";
+        els.pollInterval.value = localStorage.getItem(STORAGE_KEYS.pollInterval) || "2000";
+        els.historyCount.textContent = String(appState.history.length);
+
+        renderTagMapInputs();
+        els.jsonTester.value = JSON.stringify(buildSamplePayload(0), null, 2);
+
+        if (appState.history.length > 0) {
+          applySnapshot(appState.history[0], false);
+        } else {
+          applySnapshot(normalizeTelemetry(buildSamplePayload(0), "Simulador"), true);
+        }
+
+        els.btnTheme.addEventListener("click", () => {
+          const isDark = document.documentElement.classList.toggle("dark");
+          localStorage.setItem(STORAGE_KEYS.theme, isDark ? "dark" : "light");
+        });
+
+        els.btnExportCsv.addEventListener("click", exportHistoryCSV);
+
+        els.btnClearHistory.addEventListener("click", () => {
+          appState.history = [];
+          localStorage.removeItem(STORAGE_KEYS.history);
+          els.historyCount.textContent = "0";
+          els.testerFeedback.textContent = "Historial limpiado.";
+        });
+
+        els.btnWsToggle.addEventListener("click", toggleWebSocket);
+        els.btnPollToggle.addEventListener("click", togglePolling);
+
+        els.btnSimStep.addEventListener("click", () => {
+          appState.simCounter += 1;
+          const sample = buildSamplePayload(appState.simCounter);
+          els.jsonTester.value = JSON.stringify(sample, null, 2);
+          ingestTelemetry(sample, "Simulador TIA/Infilink");
+          els.testerFeedback.textContent = `Dato simulado enviado (${new Date().toLocaleTimeString("es-CL", { hour12: false })}).`;
+        });
+
+        els.btnSendJson.addEventListener("click", () => {
+          try {
+            const parsed = JSON.parse(els.jsonTester.value);
+            ingestTelemetry(parsed, "Probador JSON");
+            els.testerFeedback.textContent = `JSON aplicado (${new Date().toLocaleTimeString("es-CL", { hour12: false })}).`;
+          } catch (err) {
+            els.testerFeedback.textContent = `Error en JSON: ${err.message}`;
+          }
+        });
+
+        els.btnSaveTags.addEventListener("click", () => {
+          const nextMap = {};
+          document.querySelectorAll(".tag-input").forEach((inp) => {
+            const field = inp.getAttribute("data-field");
+            nextMap[field] = inp.value.trim() || DEFAULT_TAG_MAP[field];
+          });
+          appState.tagMap = nextMap;
+          localStorage.setItem(STORAGE_KEYS.tagMap, JSON.stringify(appState.tagMap));
+          els.jsonTester.value = JSON.stringify(buildSamplePayload(appState.simCounter), null, 2);
+          els.tagSaveMsg.textContent = "Mapeo guardado en localStorage.";
+          setTimeout(() => { els.tagSaveMsg.textContent = ""; }, 2500);
+        });
+
+        els.btnResetTags.addEventListener("click", () => {
+          appState.tagMap = { ...DEFAULT_TAG_MAP };
+          localStorage.setItem(STORAGE_KEYS.tagMap, JSON.stringify(appState.tagMap));
+          renderTagMapInputs();
+          els.jsonTester.value = JSON.stringify(buildSamplePayload(appState.simCounter), null, 2);
+          els.tagSaveMsg.textContent = "Mapeo restaurado por defecto.";
+          setTimeout(() => { els.tagSaveMsg.textContent = ""; }, 2500);
+        });
+      }
+
+      window.addEventListener("DOMContentLoaded", init);
+    })();
+  </script>
+</body>
+</html>
