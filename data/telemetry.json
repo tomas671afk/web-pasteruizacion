@@ -3,10 +3,10 @@
   "temp_cruda": 26.5,
   "temp_agua": 80.0,
   "temp_past": 73.2,
-  "nivel_tanque": 55,
+  "nivel_tanque": 55.0,
   "valv_cruda": true,
   "valv_agua": true,
   "valv_past": false,
   "batidor": true,
-  "actualizado_utc": "2026-12-04T15:41:37.407315+00:00"
+  "actualizado_utc": "2026-12-04T15:16:12.250660+00:00"
 }
