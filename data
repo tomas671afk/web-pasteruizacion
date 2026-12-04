@@ -1,0 +1,12 @@
+{
+  "sistema_corriendo": true,
+  "temp_cruda": 28.4,
+  "temp_agua": 78.5,
+  "temp_past": 72.1,
+  "nivel_tanque": 65,
+  "valv_cruda": true,
+  "valv_agua": true,
+  "valv_past": false,
+  "batidor": true,
+  "actualizado_utc": "2026-12-04T14:00:00Z"
+}
