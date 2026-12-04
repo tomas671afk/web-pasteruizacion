@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pasteurización Online - Control SCADA</title>
+  <style>
+    :root {
+      --bg: #070d19;
+      --panel: #0e1a2f;
+      --panel-border: #1b3154;
+      --text: #e6eef8;
+      --muted: #8fa6c4;
+      --accent: #1ea7fd;
+      --ok-bg: rgba(16, 185, 129, 0.16);
+      --ok-text: #34d399;
+      --ok-border: rgba(16, 185, 129, 0.45);
+      --off-bg: rgba(100, 116, 139, 0.18);
+      --off-text: #94a3b8;
+      --off-border: rgba(148, 163, 184, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 24px;
+    }
+
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+    }
+
+    .header {
+      background: linear-gradient(180deg, #101e36 0%, var(--panel) 100%);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 18px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 22px;
+    }
+
+    .header-title {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: #29b6f6;
+      letter-spacing: 0.3px;
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .sync-status {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .master-badge {
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      border: 1px solid var(--ok-border);
+      background-color: var(--ok-bg);
+      color: var(--ok-text);
+    }
+
+    .master-badge.stopped {
+      border-color: rgba(239, 68, 68, 0.5);
+      background-color: rgba(239, 68, 68, 0.16);
+      color: #f87171;
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+
+    .card {
+      background-color: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 22px 18px;
+      text-align: center;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    }
+
+    .card-label {
+      font-size: 0.92rem;
+      color: #b7c8de;
+      margin-bottom: 12px;
+      font-weight: 500;
+    }
+
+    .card-value {
+      font-size: 2.3rem;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .card-unit {
+      font-size: 1rem;
+      color: var(--accent);
+      margin-left: 4px;
+      font-weight: 600;
+    }
+
+    .status-card {
+      background-color: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 16px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .status-name {
+      font-size: 0.95rem;
+      color: #dce7f5;
+      font-weight: 500;
+    }
+
+    .pill {
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      border: 1px solid var(--off-border);
+      background-color: var(--off-bg);
+      color: var(--off-text);
+      white-space: nowrap;
+    }
+
+    .pill.active {
+      border-color: transparent;
+      background-color: #1698f0;
+      color: #ffffff;
+    }
+
+    .actions {
+      margin-top: 20px;
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      background-color: #0288d1;
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 18px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.2s ease;
+    }
+
+    .btn:hover {
+      background-color: #039be5;
+    }
+
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 15, 0.78);
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 1000;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-box {
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      max-width: 680px;
+      width: 100%;
+      padding: 22px;
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+
+    .modal-close {
+      background: transparent;
+      border: 1px solid var(--panel-border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 4px 10px;
+      cursor: pointer;
+    }
+
+    @media (max-width: 960px) {
+      .grid-4 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 560px) {
+      .grid-4 {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="header-title">Pasteurización Online - Control SCADA</div>
+      <div class="header-right">
+        <span id="sync-status" class="sync-status">Sin sincronizar</span>
+        <span id="master-status" class="master-badge">SISTEMA CORRIENDO</span>
+      </div>
+    </header>
+
+    <section class="grid-4">
+      <div class="card">
+        <div class="card-label">Temperatura Leche Cruda</div>
+        <div class="card-value">
+          <span id="temp-cruda">25.0</span><span class="card-unit">°C</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-label">Temperatura Agua Caliente</div>
+        <div class="card-value">
+          <span id="temp-agua">35.0</span><span class="card-unit">°C</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-label">Temperatura Leche Pasteurizada</div>
+        <div class="card-value">
+          <span id="temp-past">25.0</span><span class="card-unit">°C</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-label">Nivel de Llenado</div>
+        <div class="card-value">
+          <span id="nivel-tanque">30</span><span class="card-unit">%</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid-4">
+      <div class="status-card">
+        <span class="status-name">Entrada Leche Cruda</span>
+        <span id="valv-cruda" class="pill active">ACTIVADO</span>
+      </div>
+
+      <div class="status-card">
+        <span class="status-name">Entrada Agua Caliente</span>
+        <span id="valv-agua" class="pill">DESACTIVADO</span>
+      </div>
+
+      <div class="status-card">
+        <span class="status-name">Salida Leche Pasteurizada</span>
+        <span id="valv-past" class="pill">DESACTIVADO</span>
+      </div>
+
+      <div class="status-card">
+        <span class="status-name">Batidor</span>
+        <span id="batidor" class="pill active">ACTIVADO</span>
+      </div>
+    </section>
+
+    <div class="actions">
+      <button type="button" class="btn" id="btn-pid">Ver P&amp;ID</button>
+      <button type="button" class="btn" id="btn-refresh">Actualizar ahora</button>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="pid-modal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>Diagrama de Proceso - Pasteurización (S7-1200)</h3>
+        <button type="button" class="modal-close" id="close-pid">Cerrar</button>
+      </div>
+      <p class="sync-status">
+        Leche Cruda → Intercambiador (Agua Caliente) → Retención Pasteurización → Salida Producto Pasteurizado · Controlado por PLC Siemens S7-1200 vía Snap7 + GitHub JSON.
+      </p>
+    </div>
+  </div>
+
+  <script>
+    const TELEMETRY_URL = "./data/telemetry.json";
+    const POLL_MS = 5000;
+
+    function setPill(elementId, isActive) {
+      const el = document.getElementById(elementId);
+      if (!el) return;
+      el.textContent = isActive ? "ACTIVADO" : "DESACTIVADO";
+      el.classList.toggle("active", Boolean(isActive));
+    }
+
+    function setMasterStatus(isRunning) {
+      const el = document.getElementById("master-status");
+      if (!el) return;
+      const running = Boolean(isRunning);
+      el.textContent = running ? "SISTEMA CORRIENDO" : "SISTEMA DETENIDO";
+      el.classList.toggle("stopped", !running);
+    }
+
+    function formatNumber(val, decimals = 1) {
+      const num = Number(val);
+      if (Number.isNaN(num)) return "--";
+      return decimals === 0 ? Math.round(num).toString() : num.toFixed(decimals);
+    }
+
+    async function cargarTelemetria() {
+      const syncEl = document.getElementById("sync-status");
+      try {
+        const url = `${TELEMETRY_URL}?t=${Date.now()}`;
+        const resp = await fetch(url, { cache: "no-store" });
+        if (!resp.ok) {
+          throw new Error(`HTTP ${resp.status}`);
+        }
+        const data = await resp.json();
+
+        document.getElementById("temp-cruda").textContent = formatNumber(data.temp_cruda, 1);
+        document.getElementById("temp-agua").textContent = formatNumber(data.temp_agua, 1);
+        document.getElementById("temp-past").textContent = formatNumber(data.temp_past, 1);
+        document.getElementById("nivel-tanque").textContent = formatNumber(data.nivel_tanque, 0);
+
+        setMasterStatus(data.sistema_corriendo);
+        setPill("valv-cruda", data.valv_cruda);
+        setPill("valv-agua", data.valv_agua);
+        setPill("valv-past", data.valv_past);
+        setPill("batidor", data.batidor);
+
+        const horaTexto = data.actualizado_utc
+          ? new Date(data.actualizado_utc).toLocaleTimeString()
+          : new Date().toLocaleTimeString();
+        syncEl.textContent = `Actualizado: ${horaTexto}`;
+      } catch (err) {
+        syncEl.textContent = `Sin sincronizar (${err.message})`;
+      }
+    }
+
+    document.getElementById("btn-refresh").addEventListener("click", cargarTelemetria);
+
+    const modal = document.getElementById("pid-modal");
+    document.getElementById("btn-pid").addEventListener("click", () => modal.classList.add("open"));
+    document.getElementById("close-pid").addEventListener("click", () => modal.classList.remove("open"));
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) modal.classList.remove("open");
+    });
+
+    cargarTelemetria();
+    setInterval(cargarTelemetria, POLL_MS);
+  </script>
+</body>
+</html>
